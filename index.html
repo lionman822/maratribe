@@ -1,0 +1,595 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>马拉野保学院 - 3D Pavilion Viewer</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Safari / Simba Color Palette */
+        :root {
+            --safari-sand: #f4ebd0;
+            --safari-earth: #8b5a2b;
+            --simba-green: #4a7c59;
+            --simba-green-dark: #2e5233;
+            --maasai-red: #cc3333;
+            --text-brown: #3e2723;
+        }
+        
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: var(--safari-sand);
+            color: var(--text-brown);
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+
+        #canvas-container {
+            width: 100vw;
+            height: 75vh;
+            position: relative;
+            /* 恢复为暖色调渐变背景 */
+            background: linear-gradient(to bottom, #d4cbaf 0%, #e8e1c8 40%, #c4b697 100%);
+        }
+
+        /* Loading Screen */
+        #loading-screen {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background-color: var(--safari-sand);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 100;
+            transition: opacity 0.8s ease-in-out;
+        }
+        .spinner {
+            width: 50px; height: 50px;
+            border: 5px solid rgba(139, 90, 43, 0.3);
+            border-top-color: var(--simba-green);
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            margin-bottom: 15px;
+        }
+        @keyframes spin { 100% { transform: rotate(360deg); } }
+
+        /* UI Overlays */
+        .controls-panel {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            background: rgba(244, 235, 208, 0.85);
+            padding: 8px 10px;
+            border-radius: 6px;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
+            border: 1px solid var(--safari-earth);
+            z-index: 10;
+            width: 130px;
+            backdrop-filter: blur(4px);
+        }
+
+        .btn-safari {
+            /* 移除了默认背景色，交由独立颜色类控制 */
+            color: white;
+            border: none;
+            padding: 4px 8px;
+            margin-bottom: 6px;
+            border-radius: 4px;
+            cursor: pointer;
+            width: 100%;
+            font-weight: bold;
+            font-size: 11px;
+            transition: background 0.3s;
+        }
+        
+        /* 大地棕 */
+        .btn-brown {
+            background-color: var(--safari-earth);
+        }
+        .btn-brown:hover {
+            background-color: #6d4622;
+        }
+        
+        /* 星巴绿 */
+        .btn-green {
+            background-color: var(--simba-green);
+        }
+        .btn-green:hover {
+            background-color: var(--simba-green-dark);
+        }
+
+        /* 马赛红 */
+        .btn-red {
+            background-color: var(--maasai-red);
+        }
+        .btn-red:hover {
+            background-color: #a02828;
+        }
+
+        /* 3D Label Overlays */
+        .dim-label {
+            position: absolute;
+            background-color: rgba(204, 51, 51, 0.9);
+            color: #ffffff;
+            padding: 4px 8px;
+            border-radius: 4px;
+            font-size: 11px;
+            font-family: monospace;
+            pointer-events: none;
+            display: none;
+            transform: translate(-50%, -50%);
+            z-index: 5;
+            font-weight: bold;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.3);
+            border: 1px solid rgba(255,255,255,0.3);
+            white-space: nowrap;
+            transition: opacity 0.2s;
+        }
+
+        /* Footer / Profile Section */
+        #profile-section {
+            height: 25vh;
+            background-color: var(--safari-sand);
+            border-top: 4px solid var(--simba-green);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 1rem;
+            box-sizing: border-box;
+            overflow-y: auto;
+        }
+        
+        .profile-container {
+            max-width: 1200px;
+            width: 100%;
+            display: flex;
+            gap: 20px;
+            align-items: center;
+        }
+
+        @media (max-width: 768px) {
+            .profile-container {
+                flex-direction: column;
+                text-align: center;
+            }
+            #canvas-container { height: 60vh; }
+            #profile-section { height: 40vh; align-items: flex-start; }
+        }
+
+        .avatar {
+            width: 100px;
+            height: 100px;
+            flex-shrink: 0;
+            border-radius: 50%;
+            border: 3px solid var(--simba-green);
+            background: #e1d5b8;
+            box-shadow: 0 4px 8px rgba(0,0,0,0.1);
+        }
+
+        .social-tag {
+            display: inline-block;
+            background-color: var(--safari-earth);
+            color: white;
+            padding: 2px 8px;
+            border-radius: 12px;
+            font-size: 0.8rem;
+            margin-right: 5px;
+            margin-top: 5px;
+        }
+        
+        .social-tag.wechat { background-color: var(--simba-green); }
+        .social-tag.xhs { background-color: var(--maasai-red); }
+    </style>
+    <!-- Import Three.js -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+</head>
+<body>
+
+    <!-- Loading Screen -->
+    <div id="loading-screen">
+        <div class="spinner"></div>
+        <h2 class="text-[#8b5a2b] font-bold text-lg">正在前往马赛马拉大草原...</h2>
+        <p class="text-sm text-[#4a7c59] mt-2">马拉野保学院加载中</p>
+    </div>
+
+    <!-- 3D Canvas Area -->
+    <div id="canvas-container">
+        <div class="controls-panel">
+            <h2 class="text-xs font-bold mb-2 text-[#3e2723] text-center border-b border-[#8b5a2b] pb-1">控制面板</h2>
+            <button class="btn-safari btn-brown" id="btn-explode">展开视图</button>
+            <button class="btn-safari btn-green" id="btn-dim">显示尺寸</button>
+            <button class="btn-safari btn-red" id="btn-reset">重置视角</button>
+            
+            <div class="mt-2 text-[10px] text-[#3e2723] text-center opacity-80 leading-tight">
+                拖拽旋转<br>滚轮缩放
+            </div>
+        </div>
+
+        <!-- Dimension Labels (Updated dynamically in render loop) -->
+        <div id="label-1" class="dim-label">14278 mm</div>
+        <div id="label-2" class="dim-label">8863 mm</div>
+        <div id="label-3" class="dim-label">2353 mm</div>
+        <div id="label-4" class="dim-label">4342 mm</div>
+        <div id="label-5" class="dim-label">4088 mm</div>
+        <div id="label-6" class="dim-label">3849 mm</div>
+    </div>
+
+    <!-- Simba Profile & Academy Footer -->
+    <div id="profile-section">
+        <div class="profile-container">
+            <!-- Custom Avatar reflecting Simba's Persona -->
+            <svg class="avatar" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
+                <!-- Background -->
+                <circle cx="50" cy="50" r="50" fill="#f4ebd0"/>
+                <!-- Maasai Red Cloak (Shuka) -->
+                <path d="M 15 100 L 85 100 L 75 55 L 25 55 Z" fill="#cc3333"/>
+                <!-- Green Outdoor Shirt -->
+                <path d="M 35 100 L 65 100 L 65 50 L 35 50 Z" fill="#4a7c59"/>
+                <!-- Face (Chinese Explorer) -->
+                <circle cx="50" cy="42" r="14" fill="#f1c27d"/>
+                <!-- Safari Cowboy Hat -->
+                <ellipse cx="50" cy="30" rx="30" ry="8" fill="#8b5a2b"/>
+                <path d="M 33 28 C 33 12, 67 12, 67 28 Z" fill="#8b5a2b"/>
+                <path d="M 33 26 L 67 26" stroke="#5c3a18" stroke-width="2"/>
+            </svg>
+            
+            <div>
+                <h1 class="text-xl font-bold text-[#2e5233] mb-1">发布：马拉野保学院</h1>
+                <h2 class="text-md font-semibold text-[#8b5a2b] mb-2">创始人：星巴 (Simba Qiang Zhuo)</h2>
+                <p class="text-sm leading-relaxed mb-2">
+                    我是一位扎根马赛马拉的中国探险家。数十年来，我致力于研究野生动物行为，化解人兽冲突，保护和恢复野生动物栖息地。我的使命是连接并激励全球华人，共同参与到非洲乃至全球的野生动物保护行动中。
+                </p>
+                <div>
+                    <span class="text-sm font-bold">关注我们：</span>
+                    <span class="social-tag xhs">小红书（星巴野保日记）</span>
+                    <span class="social-tag wechat">微信视频号（星巴野保探险家）</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Three.js Setup
+        const container = document.getElementById('canvas-container');
+        const scene = new THREE.Scene();
+
+        // 恢复雾化颜色，匹配渐变背景
+        scene.fog = new THREE.FogExp2(0xd4cbaf, 0.015);
+
+        const camera = new THREE.PerspectiveCamera(45, container.clientWidth / container.clientHeight, 0.1, 1000);
+        camera.position.set(20, 15, 25);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "high-performance" });
+        renderer.setSize(container.clientWidth, container.clientHeight);
+        renderer.setPixelRatio(window.devicePixelRatio); // 适配高分屏幕，边缘更平滑
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        renderer.outputEncoding = THREE.sRGBEncoding; // Ensure accurate colors for textures
+        renderer.toneMapping = THREE.ACESFilmicToneMapping; // 电影级色调映射，阳光更真实
+        renderer.toneMappingExposure = 1.0;
+        container.appendChild(renderer.domElement);
+
+        const controls = new THREE.OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.05;
+        controls.maxPolarAngle = Math.PI / 2 - 0.05; // 防止穿透地面
+        controls.minDistance = 5;  // 防止相机过度拉近
+        controls.maxDistance = 60; // 防止相机过度拉远
+
+        // Lighting (Warm Savanna Sun)
+        const ambientLight = new THREE.AmbientLight(0xffeedd, 0.6); // 微调环境光
+        scene.add(ambientLight);
+
+        const dirLight = new THREE.DirectionalLight(0xfffbdf, 1.2); // 恢复初始光源亮度
+        dirLight.position.set(10, 20, 10);
+        dirLight.castShadow = true;
+        dirLight.shadow.mapSize.width = 2048;
+        dirLight.shadow.mapSize.height = 2048;
+        dirLight.shadow.camera.near = 0.5;
+        dirLight.shadow.camera.far = 100;
+        dirLight.shadow.camera.left = -30; // 扩大阴影渲染范围以覆盖整个巨大建筑
+        dirLight.shadow.camera.right = 30;
+        dirLight.shadow.camera.top = 30;
+        dirLight.shadow.camera.bottom = -30;
+        dirLight.shadow.bias = -0.0005; // 消除模型表面的阴影伪影(Shadow acne)
+        scene.add(dirLight);
+
+        // --- 加载管理器 (修复卡在加载页面的问题) ---
+        THREE.DefaultLoadingManager.onLoad = function ( ) {
+            const loadingScreen = document.getElementById( 'loading-screen' );
+            if(loadingScreen) {
+                loadingScreen.style.opacity = '0';
+                setTimeout(() => {
+                    loadingScreen.style.display = 'none';
+                }, 800);
+            }
+        };
+
+        THREE.DefaultLoadingManager.onError = function ( url ) {
+            console.warn( 'Error loading ' + url );
+            const loadingScreen = document.getElementById( 'loading-screen' );
+            if(loadingScreen) {
+                loadingScreen.style.opacity = '0';
+                setTimeout(() => {
+                    loadingScreen.style.display = 'none';
+                }, 800);
+            }
+        };
+
+        // 恢复简洁的纯色地面 (Safari grass/dirt color)
+        const groundGeo = new THREE.PlaneGeometry(100, 100);
+        const groundMat = new THREE.MeshStandardMaterial({ color: 0x7b8552, roughness: 1, metalness: 0 }); // Simba green-ish earth
+        const ground = new THREE.Mesh(groundGeo, groundMat);
+        ground.rotation.x = -Math.PI / 2;
+        ground.receiveShadow = true;
+        scene.add(ground);
+
+        // --- Model Construction ---
+        const structureGroup = new THREE.Group();
+        structureGroup.position.y = 1.0; // 建筑整体悬空1米
+        scene.add(structureGroup);
+
+        // 改为纯木材质
+        const woodMat = new THREE.MeshStandardMaterial({ color: 0xcda47b, roughness: 0.9, metalness: 0.05 });
+        const lineMat = new THREE.LineBasicMaterial({ color: 0x8b5a2b });
+
+        // Dimensions based on initial images (scaled 1 unit = 1 meter)
+        const R_LARGE = 14.278 / 2;
+        const R_SMALL = 8.863 / 2;
+        
+        // 解析 552.PNG 中不同位置柱子的精确高度
+        const H_BASE = 2.353;         // 基础外圈高度 (2353 mm)
+        const H_L_INNER = 4.342;      // 大圈内部最高柱子 (4342 mm)
+        const H_S_INNER = 4.088;      // 小圈内部较高柱子 (4088 mm)
+        const H_OUTER_TALL = 3.849;   // 外圈部分穿透屋顶的柱子 (3849 mm)
+
+        // Roofs Group (for exploded view animation)
+        const roofsGroup = new THREE.Group();
+        structureGroup.add(roofsGroup);
+
+        // 1. Large Roof (升级为锥形帐篷顶)
+        const roofHeightLarge = H_L_INNER - H_BASE;
+        const roofLargeGeo = new THREE.ConeGeometry(R_LARGE, roofHeightLarge, 32);
+        const roofLarge = new THREE.Mesh(roofLargeGeo, woodMat);
+        roofLarge.position.set(0, H_BASE + roofHeightLarge / 2, 0);
+        roofLarge.castShadow = true;
+        roofLarge.receiveShadow = true;
+        roofsGroup.add(roofLarge);
+
+        // Large Roof star pattern (simulating CAD lines / Tent seams)
+        for(let i=0; i<8; i++) {
+            const angle = (Math.PI / 4) * i;
+            const points = [];
+            points.push(new THREE.Vector3(0, H_L_INNER + 0.02, 0));
+            points.push(new THREE.Vector3(Math.cos(angle)*R_LARGE, H_BASE + 0.02, Math.sin(angle)*R_LARGE));
+            const lineGeo = new THREE.BufferGeometry().setFromPoints(points);
+            roofsGroup.add(new THREE.Line(lineGeo, lineMat));
+        }
+
+        // 2. Small Roof (升级为锥形帐篷顶)
+        const roofHeightSmall = H_S_INNER - H_BASE;
+        const roofSmallGeo = new THREE.ConeGeometry(R_SMALL, roofHeightSmall, 32);
+        const roofSmall = new THREE.Mesh(roofSmallGeo, woodMat);
+        const smallOffsetZ = -(R_LARGE + R_SMALL - 1.5); // overlapping slightly
+        roofSmall.position.set(0, H_BASE + roofHeightSmall / 2, smallOffsetZ);
+        roofSmall.castShadow = true;
+        roofSmall.receiveShadow = true;
+        roofsGroup.add(roofSmall);
+
+        // --- Suspended Floor Decks (悬空木地板) ---
+        const floorLarge = new THREE.Mesh(new THREE.CylinderGeometry(R_LARGE, R_LARGE, 0.1, 32), woodMat);
+        floorLarge.position.set(0, 0, 0);
+        floorLarge.receiveShadow = true;
+        floorLarge.castShadow = true;
+        structureGroup.add(floorLarge);
+
+        const floorSmall = new THREE.Mesh(new THREE.CylinderGeometry(R_SMALL, R_SMALL, 0.1, 32), woodMat);
+        floorSmall.position.set(0, 0, smallOffsetZ);
+        floorSmall.receiveShadow = true;
+        floorSmall.castShadow = true;
+        structureGroup.add(floorSmall);
+
+        // --- Foundation Stilts (1米高的地基木桩) ---
+        const stiltGeo = new THREE.CylinderGeometry(0.12, 0.12, 1.0, 16);
+        for(let i=0; i<16; i++) {
+            const angle = (Math.PI * 2 / 16) * i;
+            const stilt = new THREE.Mesh(stiltGeo, woodMat);
+            stilt.position.set(Math.cos(angle) * (R_LARGE - 0.5), 0.5, Math.sin(angle) * (R_LARGE - 0.5));
+            stilt.castShadow = true;
+            scene.add(stilt); // 添加到场景地面上
+        }
+        for(let i=0; i<12; i++) {
+            const angle = (Math.PI * 2 / 12) * i;
+            const stilt = new THREE.Mesh(stiltGeo, woodMat);
+            stilt.position.set(Math.cos(angle) * (R_SMALL - 0.3), 0.5, smallOffsetZ + Math.sin(angle) * (R_SMALL - 0.3));
+            stilt.castShadow = true;
+            scene.add(stilt);
+        }
+
+        // 3. Pillars (Large Circle)
+        const numLargeCols = 16;
+        for(let i=0; i<numLargeCols; i++) {
+            const angle = (Math.PI * 2 / numLargeCols) * i;
+            const h = H_BASE; // 外围所有柱子统一支撑屋顶边缘 (2353mm)
+            const colGeo = new THREE.CylinderGeometry(0.08, 0.08, h, 16);
+            const col = new THREE.Mesh(colGeo, woodMat);
+            col.position.set(Math.cos(angle) * (R_LARGE - 0.2), h/2, Math.sin(angle) * (R_LARGE - 0.2));
+            col.castShadow = true;
+            structureGroup.add(col);
+        }
+        // Base ring large
+        const baseRingGeo = new THREE.TorusGeometry(R_LARGE-0.5, 0.06, 8, 32);
+        const baseRing = new THREE.Mesh(baseRingGeo, woodMat);
+        baseRing.rotation.x = Math.PI/2;
+        baseRing.position.y = 0.1;
+        structureGroup.add(baseRing);
+
+        // Large Circle Inner & Mid Pillars
+        // 中心最高支撑柱 (4342mm)
+        const centerGeoL = new THREE.CylinderGeometry(0.08, 0.08, H_L_INNER, 16);
+        const centerColL = new THREE.Mesh(centerGeoL, woodMat);
+        centerColL.position.set(0, H_L_INNER/2, 0);
+        centerColL.castShadow = true;
+        structureGroup.add(centerColL);
+
+        // 中间环支撑柱 (3849mm) -> 动态计算出刚好触碰帐篷顶的精确半径
+        const r_mid_large = R_LARGE * (1 - (H_OUTER_TALL - H_BASE) / (H_L_INNER - H_BASE));
+        for(let i=0; i<8; i++) {
+            const angle = (Math.PI * 2 / 8) * i;
+            const colGeo = new THREE.CylinderGeometry(0.06, 0.06, H_OUTER_TALL, 16);
+            const col = new THREE.Mesh(colGeo, woodMat);
+            col.position.set(Math.cos(angle) * r_mid_large, H_OUTER_TALL/2, Math.sin(angle) * r_mid_large);
+            col.castShadow = true;
+            structureGroup.add(col);
+        }
+
+        // 4. Pillars (Small Circle Outer)
+        for(let i=0; i<12; i++) {
+            const angle = (Math.PI * 2 / 12) * i;
+            const h = H_BASE; // 外围所有柱子统一支撑屋顶边缘 (2353mm)
+            const colGeo = new THREE.CylinderGeometry(0.08, 0.08, h, 16);
+            const col = new THREE.Mesh(colGeo, woodMat);
+            col.position.set(Math.cos(angle) * (R_SMALL - 0.2), h/2, smallOffsetZ + Math.sin(angle) * (R_SMALL - 0.2));
+            col.castShadow = true;
+            structureGroup.add(col);
+        }
+
+        // 5. Small Circle Inner & Mid Pillars
+        // 中心最高支撑柱 (4088mm)
+        const centerGeoS = new THREE.CylinderGeometry(0.08, 0.08, H_S_INNER, 16);
+        const centerColS = new THREE.Mesh(centerGeoS, woodMat);
+        centerColS.position.set(0, H_S_INNER/2, smallOffsetZ);
+        centerColS.castShadow = true;
+        structureGroup.add(centerColS);
+
+        // 中间环支撑柱 (3849mm)
+        const r_mid_small = R_SMALL * (1 - (H_OUTER_TALL - H_BASE) / (H_S_INNER - H_BASE));
+        for(let i=0; i<4; i++) {
+            const angle = (Math.PI * 2 / 4) * i;
+            const colGeo = new THREE.CylinderGeometry(0.06, 0.06, H_OUTER_TALL, 16);
+            const col = new THREE.Mesh(colGeo, woodMat);
+            col.position.set(Math.cos(angle) * r_mid_small, H_OUTER_TALL/2, smallOffsetZ + Math.sin(angle) * r_mid_small);
+            col.castShadow = true;
+            structureGroup.add(col);
+        }
+
+        // --- Dimension Lines (Red CAD lines) ---
+        const dimGroup = new THREE.Group();
+        const redMat = new THREE.LineBasicMaterial({ color: 0xcc0000 });
+        dimGroup.visible = false;
+        structureGroup.add(dimGroup); // 添加到 structureGroup 以继承悬空高度
+
+        function createDimLine(p1, p2) {
+            const pts = [new THREE.Vector3(...p1), new THREE.Vector3(...p2)];
+            const geo = new THREE.BufferGeometry().setFromPoints(pts);
+            return new THREE.Line(geo, redMat);
+        }
+
+        // Diameter large
+        dimGroup.add(createDimLine([-R_LARGE, H_BASE+0.5, 0], [R_LARGE, H_BASE+0.5, 0]));
+        // Diameter small
+        dimGroup.add(createDimLine([-R_SMALL, H_BASE+0.5, smallOffsetZ], [R_SMALL, H_BASE+0.5, smallOffsetZ]));
+        // Height 2353 (Base outer col)
+        dimGroup.add(createDimLine([-R_LARGE+0.2, 0, 0], [-R_LARGE+0.2, H_BASE, 0]));
+        // Height 3849 (Tall mid col)
+        dimGroup.add(createDimLine([r_mid_large, 0, 0], [r_mid_large, H_OUTER_TALL, 0]));
+        // Height 4342 (Large center col)
+        dimGroup.add(createDimLine([0, 0, 0], [0, H_L_INNER, 0]));
+        // Height 4088 (Small center col)
+        dimGroup.add(createDimLine([0, 0, smallOffsetZ], [0, H_S_INNER, smallOffsetZ]));
+
+        // --- Interactivity & State ---
+        let isExploded = false;
+        let isDimVisible = false;
+
+        document.getElementById('btn-explode').addEventListener('click', () => {
+            isExploded = !isExploded;
+        });
+
+        // 对应 6 个尺寸的标签坐标 (加 1 米是因为整体地基悬空了 1 米)
+        const dimLabels = [
+            { el: document.getElementById('label-1'), pos: new THREE.Vector3(0, H_BASE+0.5 + 1, 0) }, // 14278
+            { el: document.getElementById('label-2'), pos: new THREE.Vector3(0, H_BASE+0.5 + 1, smallOffsetZ) }, // 8863
+            { el: document.getElementById('label-3'), pos: new THREE.Vector3(-R_LARGE+0.2, H_BASE + 1, 0) }, // 2353
+            { el: document.getElementById('label-4'), pos: new THREE.Vector3(0, H_L_INNER + 1, 0) }, // 4342
+            { el: document.getElementById('label-5'), pos: new THREE.Vector3(0, H_S_INNER + 1, smallOffsetZ) }, // 4088
+            { el: document.getElementById('label-6'), pos: new THREE.Vector3(r_mid_large, H_OUTER_TALL + 1, 0) } // 3849
+        ];
+
+        document.getElementById('btn-dim').addEventListener('click', () => {
+            isDimVisible = !isDimVisible;
+            dimGroup.visible = isDimVisible;
+            dimLabels.forEach(lbl => {
+                lbl.el.style.display = isDimVisible ? 'block' : 'none';
+            });
+        });
+
+        document.getElementById('btn-reset').addEventListener('click', () => {
+            camera.position.set(20, 15, 25);
+            controls.target.set(0,0,0);
+        });
+
+        // Window Resize Handle
+        window.addEventListener('resize', () => {
+            const width = container.clientWidth;
+            const height = container.clientHeight;
+            renderer.setSize(width, height);
+            camera.aspect = width / height;
+            camera.updateProjectionMatrix();
+        });
+
+        // Animation Loop
+        function animate() {
+            requestAnimationFrame(animate);
+
+            // Handle Exploded view animation
+            const targetY = isExploded ? 5 : 0;
+            roofsGroup.position.y += (targetY - roofsGroup.position.y) * 0.05;
+
+            controls.update();
+
+            // Update Dimension Labels 2D positioning
+            if (isDimVisible) {
+                dimLabels.forEach(lbl => {
+                    const vector = lbl.pos.clone();
+                    // If exploded, adjust Y for labels on the roof
+                    if(lbl.el.id === 'label-1' || lbl.el.id === 'label-2') {
+                        vector.y += roofsGroup.position.y;
+                    }
+                    vector.project(camera);
+                    const x = (vector.x * 0.5 + 0.5) * container.clientWidth;
+                    const y = (vector.y * -0.5 + 0.5) * container.clientHeight;
+                    
+                    // Only show if in front of camera
+                    if (vector.z < 1) {
+                        lbl.el.style.left = `${x}px`;
+                        lbl.el.style.top = `${y}px`;
+                        lbl.el.style.display = 'block';
+                    } else {
+                        lbl.el.style.display = 'none';
+                    }
+                });
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        // Start
+        window.onload = function() {
+            // 安全兜底机制：即使网络原因导致贴图加载超时或失败，3秒后也会强制显示主画面
+            setTimeout(() => {
+                const loadingScreen = document.getElementById( 'loading-screen' );
+                if(loadingScreen && loadingScreen.style.display !== 'none') {
+                    loadingScreen.style.opacity = '0';
+                    setTimeout(() => { loadingScreen.style.display = 'none'; }, 800);
+                }
+            }, 3000);
+
+            // 确保木纹贴图完全加载后再展示，避免白模闪烁
+            animate();
+        };
+    </script>
+</body>
+</html>
